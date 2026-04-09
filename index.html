@@ -1,0 +1,1274 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <title>AetherCube</title>
+    
+    <!-- Fonts -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Share+Tech+Mono&display=swap" rel="stylesheet">
+    
+    <!-- Phosphor Icons for bottom nav and UI -->
+    <script src="https://unpkg.com/@phosphor-icons/web"></script>
+
+    <!-- Tailwind -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        dark: '#08080b',
+                        surface: 'rgba(20, 20, 25, 0.65)',
+                        surfaceSolid: '#111115',
+                        cyan: '#00f3ff',
+                        magenta: '#ff00ff',
+                        muted: '#6a6a75'
+                    },
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                        mono: ['Share Tech Mono', 'monospace']
+                    }
+                }
+            }
+        }
+    </script>
+
+    <style>
+        :root {
+            --glass-border: rgba(255, 255, 255, 0.05);
+            --cyan-glow: 0 0 15px rgba(0, 243, 255, 0.3), inset 0 0 10px rgba(0, 243, 255, 0.1);
+        }
+
+        body {
+            background-color: #000000;
+            color: #fff;
+            overflow: hidden;
+            touch-action: none; /* Prevent scroll on touch devices to enable gestures */
+            user-select: none;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        /* Ambient scanlines */
+        .scanlines {
+            position: absolute;
+            top: 0; left: 0; width: 100vw; height: 100vh;
+            background: linear-gradient(to bottom, transparent 50%, rgba(0, 0, 0, 0.4) 51%);
+            background-size: 100% 4px;
+            z-index: 9999;
+            pointer-events: none;
+            opacity: 0.3;
+        }
+
+        /* Vignette to blend into pure black */
+        .bg-vignette {
+            position: absolute;
+            top: 0; left: 0; width: 100vw; height: 100vh;
+            background: radial-gradient(circle at center, transparent 30%, #000000 90%);
+            z-index: -1;
+            pointer-events: none;
+        }
+
+        /* 3D Cyberpunk Grid Floor */
+        .cyber-grid {
+            position: absolute;
+            bottom: -20vh; left: -50vw;
+            width: 200vw; height: 80vh;
+            background-image: 
+                linear-gradient(to right, rgba(0, 243, 255, 0.15) 1px, transparent 1px),
+                linear-gradient(to bottom, rgba(255, 0, 170, 0.15) 1px, transparent 1px);
+            background-size: 60px 40px;
+            transform: perspective(300px) rotateX(75deg);
+            transform-origin: top center;
+            z-index: -2;
+            animation: gridScan 2s linear infinite;
+        }
+
+        @keyframes gridScan {
+            0% { background-position: 0px 0px; }
+            100% { background-position: 0px 40px; }
+        }
+
+        .glass {
+            background: theme('colors.surface');
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            border: 1px solid var(--glass-border);
+            border-radius: 1.5rem;
+        }
+
+        .neon-text-cyan {
+            color: theme('colors.cyan');
+            text-shadow: 0 0 12px rgba(0, 243, 255, 0.6);
+        }
+
+        .timer-display {
+            font-size: clamp(4rem, 15vw, 6rem);
+            line-height: 1;
+            letter-spacing: -2px;
+            transition: color 0.1s;
+        }
+        
+        .timer-ready { color: #00ff00; text-shadow: 0 0 15px rgba(0,255,0,0.5); }
+        .timer-wait { color: #ff3333; text-shadow: 0 0 15px rgba(255,51,51,0.5); }
+
+        .scramble-text {
+            word-spacing: 4px;
+            letter-spacing: 1px;
+            color: #fff;
+            text-shadow: 0 0 5px rgba(255,255,255,0.3);
+        }
+
+        /* Bottom Nav items */
+        .nav-item {
+            position: relative;
+            transition: all 0.3s;
+        }
+        .nav-item.active {
+            color: theme('colors.cyan');
+        }
+        .nav-item.active::after {
+            content: '';
+            position: absolute;
+            bottom: -6px;
+            left: 50%;
+            transform: translateX(-50%);
+            width: 4px;
+            height: 4px;
+            border-radius: 50%;
+            background: theme('colors.cyan');
+            box-shadow: 0 0 8px theme('colors.cyan');
+        }
+
+        /* View overlays */
+        .view-overlay {
+            position: absolute;
+            top: 0; left: 0; right: 0; bottom: 90px;
+            background: theme('colors.dark');
+            z-index: 40;
+            display: none;
+            opacity: 0;
+            padding: 1.5rem;
+            padding-top: env(safe-area-inset-top, 2rem);
+            overflow-y: auto;
+        }
+        
+        /* Modals and forms */
+        .btn-neon {
+            background: rgba(0, 243, 255, 0.1);
+            border: 1px solid rgba(0, 243, 255, 0.3);
+            color: theme('colors.cyan');
+            box-shadow: 0 0 10px rgba(0, 243, 255, 0.1);
+            transition: all 0.2s;
+        }
+        .btn-neon:active {
+            background: rgba(0, 243, 255, 0.2);
+            box-shadow: 0 0 15px rgba(0, 243, 255, 0.4);
+        }
+        
+        /* 3D Cube Container */
+        #cube-container {
+            width: 100%;
+            height: 250px;
+            position: relative;
+            cursor: grab;
+        }
+        #cube-container:active { cursor: grabbing; }
+
+        @keyframes startPulse {
+            0%   { box-shadow: 0 0 10px rgba(0,243,255,0.3), 0 0 20px rgba(0,243,255,0.2), inset 0 0 10px rgba(0,243,255,0.1); }
+            50%  { box-shadow: 0 0 20px rgba(0,243,255,0.6), 0 0 40px rgba(0,243,255,0.4), inset 0 0 20px rgba(0,243,255,0.3); }
+            100% { box-shadow: 0 0 10px rgba(0,243,255,0.3), 0 0 20px rgba(0,243,255,0.2), inset 0 0 10px rgba(0,243,255,0.1); }
+        }
+        @keyframes runningPulse {
+            0%   { box-shadow: 0 0 10px rgba(255,0,170,0.3), 0 0 20px rgba(255,0,170,0.2), inset 0 0 10px rgba(255,0,170,0.1); }
+            50%  { box-shadow: 0 0 20px rgba(255,0,170,0.6), 0 0 40px rgba(255,0,170,0.4), inset 0 0 20px rgba(255,0,170,0.3); }
+            100% { box-shadow: 0 0 10px rgba(255,0,170,0.3), 0 0 20px rgba(255,0,170,0.2), inset 0 0 10px rgba(255,0,170,0.1); }
+        }
+        @keyframes borderSpin {
+            100% { transform: rotate(360deg); }
+        }
+        @keyframes rippleExpand {
+            0%   { transform: scale(0); opacity: 0.8; }
+            100% { transform: scale(4); opacity: 0; }
+        }
+
+        .start-btn {
+            position: relative;
+            overflow: hidden;
+            display: inline-flex;
+            justify-content: center;
+            align-items: center;
+            background: transparent;
+            color: theme('colors.cyan');
+            animation: startPulse 2s infinite ease-in-out;
+            transition: color 0.3s, text-shadow 0.3s;
+            z-index: 1;
+            box-sizing: border-box;
+        }
+        /* Inner text layer */
+        .start-btn .btn-text {
+            position: relative;
+            z-index: 10;
+            text-shadow: 0 0 5px theme('colors.cyan');
+            transition: text-shadow 0.3s;
+        }
+        /* Spinning liquid border */
+        .start-btn::before {
+            content: '';
+            position: absolute;
+            top: -100%; left: -100%; width: 300%; height: 300%;
+            background: conic-gradient(transparent, transparent, theme('colors.cyan'), transparent, transparent);
+            animation: borderSpin 3s linear infinite;
+            z-index: -2;
+            opacity: 0.6;
+            transition: background 0.3s, opacity 0.3s;
+        }
+        /* Glass interior masking the conic-gradient */
+        .start-btn::after {
+            content: '';
+            position: absolute;
+            inset: 2px;
+            background: rgba(4, 8, 15, 0.85); /* dark glass */
+            border-radius: inherit;
+            z-index: -1;
+            backdrop-filter: blur(4px);
+        }
+
+        /* Hover Intensify */
+        .start-btn:hover { animation: startPulse 1s infinite ease-in-out; }
+        .start-btn:hover::before { opacity: 1; animation: borderSpin 1.5s linear infinite; }
+        .start-btn:hover .btn-text { text-shadow: 0 0 10px theme('colors.cyan'), 0 0 20px theme('colors.cyan'); }
+
+        /* Outer neon ring layer — sits OUTSIDE the button, uses a wrapper span */
+        @keyframes outerRingPulse {
+            0%   { opacity: 0.35; transform: scale(1);    box-shadow: 0 0 0 3px rgba(0,243,255,0.25), 0 0 18px 4px rgba(0,243,255,0.15); }
+            50%  { opacity: 0.65; transform: scale(1.04); box-shadow: 0 0 0 5px rgba(0,243,255,0.45), 0 0 32px 8px rgba(0,243,255,0.30); }
+            100% { opacity: 0.35; transform: scale(1);    box-shadow: 0 0 0 3px rgba(0,243,255,0.25), 0 0 18px 4px rgba(0,243,255,0.15); }
+        }
+        @keyframes outerRingPulseHot {
+            0%   { opacity: 0.35; transform: scale(1);    box-shadow: 0 0 0 3px rgba(255,0,170,0.25), 0 0 18px 4px rgba(255,0,170,0.15); }
+            50%  { opacity: 0.65; transform: scale(1.04); box-shadow: 0 0 0 5px rgba(255,0,170,0.45), 0 0 32px 8px rgba(255,0,170,0.30); }
+            100% { opacity: 0.35; transform: scale(1);    box-shadow: 0 0 0 3px rgba(255,0,170,0.25), 0 0 18px 4px rgba(255,0,170,0.15); }
+        }
+        .start-btn-wrap {
+            position: relative;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            border-radius: 9999px; /* matches rounded-full */
+            animation: outerRingPulse 2.5s ease-in-out infinite;
+            transition: animation 0.3s;
+        }
+        .start-btn-wrap:hover {
+            animation: outerRingPulse 1.2s ease-in-out infinite;
+        }
+        .start-btn-wrap.running {
+            animation: outerRingPulseHot 2.5s ease-in-out infinite;
+        }
+        .start-btn-wrap.running:hover {
+            animation: outerRingPulseHot 1.2s ease-in-out infinite;
+        }
+
+        /* Running (Magenta) state */
+        .start-btn.running {
+            color: #ff00aa;
+            animation: runningPulse 2s infinite ease-in-out;
+        }
+        .start-btn.running.start-btn:hover { animation: runningPulse 1s infinite ease-in-out; }
+        .start-btn.running .btn-text { text-shadow: 0 0 5px #ff00aa; }
+        .start-btn.running:hover .btn-text { text-shadow: 0 0 10px #ff00aa, 0 0 20px #ff00aa; }
+        .start-btn.running::before { background: conic-gradient(transparent, transparent, #ff00aa, transparent, transparent); }
+
+        /* Ripple effect */
+        .btn-ripple {
+            position: absolute;
+            border-radius: 50%;
+            background: rgba(0, 243, 255, 0.5);
+            transform: scale(0);
+            pointer-events: none;
+            z-index: 0;
+            animation: rippleExpand 0.6s cubic-bezier(0.25, 0.46, 0.45, 0.94) forwards;
+            box-shadow: 0 0 20px theme('colors.cyan');
+        }
+        .start-btn.running .btn-ripple {
+            background: rgba(255, 0, 170, 0.5);
+            box-shadow: 0 0 20px #ff00aa;
+        }
+
+        .custom-scrollbar::-webkit-scrollbar {
+            display: none;
+            width: 0;
+        }
+
+        /* 3D Parallax Scroll Button */
+        #global-scroll-track {
+            position: fixed;
+            right: 8px;
+            top: 20%;
+            height: 60%;
+            width: 8px;
+            perspective: 800px;
+            z-index: 1000;
+            pointer-events: none;
+            opacity: 0;
+            transition: opacity 0.4s ease;
+        }
+        #parallax-scroll-btn {
+            width: 8px;
+            height: 50px;
+            background: linear-gradient(180deg, rgba(0, 243, 255, 0.7), rgba(255, 0, 170, 0.7));
+            border-radius: 4px;
+            box-shadow: 0 0 15px rgba(0, 243, 255, 0.5), inset 0 0 5px rgba(255, 255, 255, 0.6);
+            transform-style: preserve-3d;
+            transition: transform 0.1s ease-out;
+            will-change: transform;
+            position: relative;
+        }
+        #parallax-scroll-btn::before {
+            content: '';
+            position: absolute;
+            inset: -4px;
+            border: 1px solid theme('colors.cyan');
+            border-radius: 6px;
+            transform: translateZ(-15px);
+            opacity: 0.4;
+        }
+
+        /* Responsive height adjustments */
+        @media (max-width: 380px) {
+            #cube-container { height: 200px; }
+            .timer-display { font-size: 3.5rem; }
+        }
+    </style>
+</head>
+<body class="flex flex-col h-screen w-screen overflow-hidden antialiased">
+    <div class="bg-vignette"></div>
+    <div class="cyber-grid"></div>
+    <div class="scanlines"></div>
+
+    <!-- 3D Parallax Scroll Indicator -->
+    <div id="global-scroll-track">
+        <div id="parallax-scroll-btn"></div>
+    </div>
+
+    <!-- MAIN TIMER VIEW -->
+    <main id="view-timer" class="flex-1 flex flex-col relative z-10 w-full h-full max-w-lg mx-auto pb-24 safe-top overflow-y-auto overflow-x-hidden custom-scrollbar">
+        
+        <!-- Header -->
+        <header class="flex justify-between items-center px-6 py-4 mt-2">
+            <div class="flex items-center gap-2">
+                <i class="ph-fill ph-cube neon-text-cyan text-2xl"></i>
+                <h1 class="font-bold tracking-wide text-sm">AetherCube</h1>
+            </div>
+            <div class="flex items-center gap-3">
+                <span class="text-xs font-semibold tracking-wider text-cyan glowing-border px-3 py-1 glass rounded-full" style="box-shadow: var(--cyan-glow);">Session 01</span>
+                <button class="text-muted hover:text-white transition"><i class="ph ph-dots-three-vertical text-xl"></i></button>
+            </div>
+        </header>
+
+        <!-- Scramble -->
+        <div class="px-6 py-2 text-center" id="scramble-container">
+            <p id="scramble-text" class="font-mono text-[0.8rem] md:text-[0.9rem] leading-relaxed scramble-text opacity-90 select-text">
+                F U2 L2 B2 F' U L2 U2 R2 D' U' L' R' B' D2 R F' D2
+            </p>
+        </div>
+
+        <!-- 3D Cube Area -->
+        <div class="flex-1 flex items-center justify-center relative w-full mt-2" data-tilt data-tilt-max="5" data-tilt-speed="400" data-tilt-perspective="1000">
+            <div id="cube-container"></div>
+            <!-- Interactive hints -->
+            <div class="absolute bottom-2 text-[0.6rem] text-muted tracking-widest uppercase opacity-50 pointer-events-none">Drag to inspect</div>
+        </div>
+
+        <!-- Timer Area -->
+        <div class="flex flex-col items-center justify-center mt-auto pb-4 relative z-20">
+            <!-- Glass backing for timer to make it pop -->
+            <div class="glass relative px-8 py-4 mb-4 flex flex-col items-center timer-interactive-area w-[85%]">
+                <div id="timer-display" class="font-mono timer-display neon-text-cyan">00:00.00</div>
+                
+                <!-- Explicit Start Button with Morph Border & Pulse -->
+                <div class="start-btn-wrap" id="start-btn-wrap">
+                    <button id="start-btn" class="start-btn mt-3 px-8 py-2 rounded-full font-bold text-sm tracking-widest transition-all origin-center" onclick="app.startBtnClicked(event)">
+                        <span class="btn-text" id="start-btn-text">START</span>
+                    </button>
+                </div>
+
+                <!-- Controls directly under timer -->
+                <div class="flex gap-8 mt-5">
+                    <button class="flex flex-col items-center justify-center text-muted hover:text-white transition gap-1 origin-center" onclick="app.togglePlusTwo(event)">
+                        <i class="ph ph-plus text-lg pointer-events-none"></i>
+                        <span class="text-[0.55rem] uppercase tracking-wider pointer-events-none">+2(s)</span>
+                    </button>
+                    <button class="flex flex-col items-center justify-center text-muted hover:text-white transition gap-1 origin-center" onclick="app.toggleDNF(event)">
+                        <i class="ph ph-x-circle text-lg pointer-events-none"></i>
+                        <span class="text-[0.55rem] uppercase tracking-wider pointer-events-none">DNF</span>
+                    </button>
+                    <button class="flex flex-col items-center justify-center text-muted hover:text-red-400 transition gap-1 origin-center" onclick="app.deleteLastSolve(event)">
+                        <i class="ph ph-trash text-lg pointer-events-none"></i>
+                        <span class="text-[0.55rem] uppercase tracking-wider pointer-events-none">DEL</span>
+                    </button>
+                </div>
+            </div>
+
+            <!-- Stats Row -->
+            <div class="flex justify-between w-[85%] px-2 pt-2 border-t border-[rgba(255,255,255,0.05)]">
+                <div class="flex flex-col items-start">
+                    <span class="text-[0.6rem] text-muted tracking-widest">AO5</span>
+                    <span id="stat-ao5" class="font-mono text-sm">--</span>
+                </div>
+                <div class="flex flex-col items-center">
+                    <span class="text-[0.6rem] text-muted tracking-widest">AO12</span>
+                    <span id="stat-ao12" class="font-mono text-sm">--</span>
+                </div>
+                <div class="flex flex-col items-end">
+                    <span class="text-[0.6rem] text-muted tracking-widest">MO3</span>
+                    <span id="stat-mo3" class="font-mono text-sm">--</span>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <!-- OTHER VIEWS (Hidden by default, toggled via GSAP) -->
+    
+    <!-- Stats View -->
+    <div id="view-stats" class="view-overlay flex flex-col max-w-lg mx-auto pt-8">
+        <h2 class="text-2xl font-bold mb-6 neon-text-cyan flex items-center gap-2"><i class="ph ph-chart-bar"></i> Performance</h2>
+        <div class="glass p-6 rounded-2xl mb-4 text-center">
+            <h3 class="text-muted text-xs uppercase tracking-widest mb-1">Total Solves</h3>
+            <div id="stats-total" class="font-mono text-4xl neon-text-cyan">0</div>
+        </div>
+        <div class="grid grid-cols-2 gap-4 mb-4">
+            <div class="glass p-4 rounded-xl flex flex-col items-center justify-center">
+                <span class="text-xs text-muted">Best Single</span>
+                <span id="stats-best" class="font-mono text-xl mt-1">--</span>
+            </div>
+            <div class="glass p-4 rounded-xl flex flex-col items-center justify-center">
+                <span class="text-xs text-muted">Best AO5</span>
+                <span id="stats-best-ao5" class="font-mono text-xl mt-1">--</span>
+            </div>
+        </div>
+        <div class="glass p-4 rounded-xl flex-1 flex flex-col">
+            <span class="text-xs text-muted mb-2">Trend (Last 50)</span>
+            <div class="flex-1 border-b border-l border-[rgba(255,255,255,0.1)] relative mt-2" id="trend-chart">
+                <!-- simple custom bar/line chart drawn via JS -->
+            </div>
+        </div>
+    </div>
+
+    <!-- History View -->
+    <div id="view-history" class="view-overlay flex flex-col max-w-lg mx-auto pt-8">
+        <div class="flex justify-between items-center mb-6">
+            <h2 class="text-2xl font-bold neon-text-cyan flex items-center gap-2"><i class="ph ph-clock-counter-clockwise"></i> History</h2>
+            <button class="text-xs text-red-400 hover:text-red-300 transition px-3 py-1 rounded glass" onclick="app.clearSession()">Clear All</button>
+        </div>
+        <div class="flex-1 overflow-y-auto pr-2 custom-scrollbar space-y-2" id="history-list">
+            <!-- Solves injected here -->
+            <div class="text-center text-muted text-sm mt-10">No solves yet in this session.</div>
+        </div>
+    </div>
+
+    <!-- Trainer View -->
+    <div id="view-trainer" class="view-overlay flex flex-col max-w-lg mx-auto pt-8">
+        <h2 class="text-2xl font-bold mb-4 neon-text-cyan flex items-center gap-2"><i class="ph ph-graduation-cap"></i> Trainer</h2>
+        
+        <div class="flex gap-2 mb-4 overflow-x-auto pb-2 custom-scrollbar">
+            <button class="trainer-tab active flex-1 py-2 text-[0.65rem] md:text-xs font-bold rounded-lg border border-cyan text-cyan bg-[rgba(0,243,255,0.1)] transition glass origin-center" data-tilt data-tilt-scale="1.05" data-level="beginner" onclick="app.setTrainerLevel('beginner', event)">BEGINNER</button>
+            <button class="trainer-tab flex-1 py-2 text-[0.65rem] md:text-xs font-bold rounded-lg border border-[rgba(255,255,255,0.1)] text-muted bg-[rgba(255,255,255,0.05)] transition glass origin-center" data-tilt data-tilt-scale="1.05" data-level="intermediate" onclick="app.setTrainerLevel('intermediate', event)">INTERMED</button>
+            <button class="trainer-tab flex-1 py-2 text-[0.65rem] md:text-xs font-bold rounded-lg border border-[rgba(255,255,255,0.1)] text-muted bg-[rgba(255,255,255,0.05)] transition glass origin-center" data-tilt data-tilt-scale="1.05" data-level="advanced" onclick="app.setTrainerLevel('advanced', event)">ADVANCED</button>
+        </div>
+
+        <div id="trainer-list" class="flex-1 overflow-y-auto pr-2 custom-scrollbar space-y-4 pb-20">
+            <!-- Items injected by JS -->
+        </div>
+    </div>
+
+    <!-- Settings View -->
+    <div id="view-settings" class="view-overlay flex flex-col max-w-lg mx-auto pt-8">
+        <h2 class="text-2xl font-bold mb-6 neon-text-cyan flex items-center gap-2"><i class="ph ph-gear"></i> Settings</h2>
+        
+        <div class="space-y-4">
+            <div class="glass p-4 rounded-xl flex justify-between items-center">
+                <div>
+                    <div class="text-sm font-semibold">WCA Inspection</div>
+                    <div class="text-xs text-muted">15s countdown before solve</div>
+                </div>
+                <label class="relative inline-flex items-center cursor-pointer">
+                    <input type="checkbox" id="setting-inspection" class="sr-only peer">
+                    <div class="w-11 h-6 bg-gray-700 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-cyan"></div>
+                </label>
+            </div>
+            
+            <div class="glass p-4 rounded-xl flex justify-between items-center">
+                <div>
+                    <div class="text-sm font-semibold">Idle Cube Spin</div>
+                    <div class="text-xs text-muted">Slow ambient rotation</div>
+                </div>
+                <label class="relative inline-flex items-center cursor-pointer">
+                    <input type="checkbox" id="setting-idle-spin" checked class="sr-only peer">
+                    <div class="w-11 h-6 bg-gray-700 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-cyan"></div>
+                </label>
+            </div>
+        </div>
+    </div>
+
+    <nav id="bottom-nav" style="position:fixed; bottom:24px; left:50%; transform:translateX(-50%); width:max-content; max-width:95vw; z-index:9999;" class="glass px-8 py-4 rounded-2xl flex justify-center gap-6 md:gap-8 items-center safe-bottom shadow-[0_10px_30px_rgba(0,0,0,0.5)]">
+        <button class="nav-item active flex flex-col items-center gap-1 text-muted transition-colors hover:text-white w-12" data-view="view-timer">
+            <i class="ph-fill ph-timer text-2xl"></i>
+            <span class="text-[0.55rem] uppercase font-semibold">Timer</span>
+        </button>
+        <button class="nav-item flex flex-col items-center gap-1 text-muted transition-colors hover:text-white w-12" data-view="view-stats">
+            <i class="ph-fill ph-chart-bar text-2xl"></i>
+            <span class="text-[0.55rem] uppercase font-semibold">Stats</span>
+        </button>
+        <button class="nav-item flex flex-col items-center gap-1 text-muted transition-colors hover:text-white w-12" data-view="view-history">
+            <i class="ph-fill ph-clock-counter-clockwise text-2xl"></i>
+            <span class="text-[0.55rem] uppercase font-semibold">History</span>
+        </button>
+        <button class="nav-item flex flex-col items-center gap-1 text-muted transition-colors hover:text-white w-12" data-view="view-trainer">
+            <i class="ph-fill ph-graduation-cap text-2xl"></i>
+            <span class="text-[0.55rem] uppercase font-semibold">Trainer</span>
+        </button>
+        <button class="nav-item flex flex-col items-center gap-1 text-muted transition-colors hover:text-white w-12" data-view="view-settings">
+            <i class="ph-fill ph-gear text-2xl"></i>
+            <span class="text-[0.55rem] uppercase font-semibold">Settings</span>
+        </button>
+    </nav>
+
+    <!-- Scripts -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.2/gsap.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/vanilla-tilt/1.8.1/vanilla-tilt.min.js"></script>
+
+    <script>
+        // ==========================================
+        // SINGLE-FILE APP LOGIC
+        // ==========================================
+        
+        // --- Utils & Scramble ---
+        const MOVES = ['U', 'D', 'L', 'R', 'F', 'B'];
+        const MODIFIERS = ['', "'", '2'];
+        
+        function generateScramble(length = 20) {
+            let scramble = [];
+            let lastMove = -1;
+            let pLastMove = -1;
+            
+            for (let i = 0; i < length; i++) {
+                let move;
+                do {
+                    move = Math.floor(Math.random() * MOVES.length);
+                } while (
+                    move === lastMove || 
+                    (Math.floor(move / 2) === Math.floor(lastMove / 2) && move === pLastMove)
+                );
+                
+                pLastMove = lastMove;
+                lastMove = move;
+                
+                let modifier = MODIFIERS[Math.floor(Math.random() * MODIFIERS.length)];
+                scramble.push(MOVES[move] + modifier);
+            }
+            return scramble.join(' ');
+        }
+
+        const TRAINER_ALGS = {
+            beginner: [
+                { name: "Right Algo (Sexy Move)", moves: "R U R' U'" },
+                { name: "Left Algo", moves: "L' U' L U" },
+                { name: "Sledgehammer", moves: "R' F R F'" },
+                { name: "Hedgeslammer", moves: "F R' F' R" }
+            ],
+            intermediate: [
+                { name: "Sune (OLL)", moves: "R U R' U R U2 R'" },
+                { name: "Antisune (OLL)", moves: "R U2 R' U' R U' R'" },
+                { name: "T-Perm (PLL)", moves: "R U R' U' R' F R2 U' R' U' R U R' F'" },
+                { name: "Y-Perm (PLL)", moves: "F R U' R' U' R U R' F' R U R' U' R' F R F'" },
+                { name: "Ua-Perm (PLL)", moves: "M2 U M U2 M' U M2" }
+            ],
+            advanced: [
+                { name: "Jb-Perm (PLL)", moves: "R U R' F' R U R' U' R' F R2 U' R'" },
+                { name: "V-Perm (PLL)", moves: "R' U R' d' R' F' R2 U' R' U R' F R F" },
+                { name: "Ga-Perm (PLL)", moves: "R2 U R' U R' U' R U' R2 D U' R' U R D'" },
+                { name: "OLL 57", moves: "R U R' U' M' U R U' rw'" }
+            ]
+        };
+
+        function inverseScramble(scramble) {
+            return scramble.split(' ').reverse().map(m => {
+                if (!m) return '';
+                if (m.endsWith("'")) return m.substring(0, m.length - 1);
+                if (m.endsWith("2")) return m;
+                // For lower case (e.g. rw', d') it still works
+                return m + "'";
+            }).filter(m => m).join(' ');
+        }
+
+        function formatTime(ms) {
+            if (ms === null || ms === undefined || isNaN(ms)) return '--';
+            const totalCenti = Math.floor(ms / 10);
+            const min = Math.floor(totalCenti / 6000);
+            const sec = Math.floor((totalCenti % 6000) / 100);
+            const centi = totalCenti % 100;
+            
+            if (min > 0) {
+                return `${min}:${sec.toString().padStart(2, '0')}.${centi.toString().padStart(2, '0')}`;
+            }
+            return `${sec.toString().padStart(2, '0')}.${centi.toString().padStart(2, '0')}`;
+        }
+
+        // --- Core Application State ---
+        class AetherCubeApp {
+            constructor() {
+                this.solves = JSON.parse(localStorage.getItem('aethercube_solves') || '[]');
+                this.settings = JSON.parse(localStorage.getItem('aethercube_settings') || '{"inspection":false, "idleSpin":true}');
+                
+                this.currentScramble = generateScramble();
+                this.state = 'IDLE'; // IDLE, WAIT, READY, TIMING, INSPECTING
+                this.timerStart = 0;
+                this.timerInterval = null;
+                this.currentSolveTime = 0;
+                
+                this.touchTimer = null;
+                this.activeView = 'view-timer';
+
+                this.dom = {
+                    display: document.getElementById('timer-display'),
+                    scramble: document.getElementById('scramble-text'),
+                    ao5: document.getElementById('stat-ao5'),
+                    ao12: document.getElementById('stat-ao12'),
+                    mo3: document.getElementById('stat-mo3')
+                };
+
+                this.init();
+            }
+
+            init() {
+                this.trainerLevel = 'beginner';
+                this.updateScrambleUI();
+                this.updateStatsUI();
+                this.bindEvents();
+                this.initScrollParallax();
+                this.initThreeJS();
+                this.renderHistory();
+                this.renderTrainer();
+                
+                // Settings sync
+                document.getElementById('setting-inspection').checked = this.settings.inspection;
+                document.getElementById('setting-idle-spin').checked = this.settings.idleSpin;
+                
+                document.getElementById('setting-inspection').addEventListener('change', (e) => {
+                    this.settings.inspection = e.target.checked;
+                    this.save();
+                });
+                document.getElementById('setting-idle-spin').addEventListener('change', (e) => {
+                    this.settings.idleSpin = e.target.checked;
+                    this.save();
+                    if(this.controls) this.controls.autoRotate = this.settings.idleSpin;
+                });
+            }
+
+            save() {
+                localStorage.setItem('aethercube_solves', JSON.stringify(this.solves));
+                localStorage.setItem('aethercube_settings', JSON.stringify(this.settings));
+                this.updateStatsUI();
+                this.renderHistory();
+            }
+
+            // --- UI Navigation ---
+            switchView(viewId) {
+                if(this.activeView === viewId) return;
+                
+                const oldView = document.getElementById(this.activeView);
+                const newView = document.getElementById(viewId);
+                
+                // Update nav UI
+                document.querySelectorAll('.nav-item').forEach(btn => {
+                    if(btn.dataset.view === viewId) btn.classList.add('active', 'text-cyan');
+                    else btn.classList.remove('active', 'text-cyan');
+                });
+
+                // Animate out old
+                gsap.to(oldView, {
+                    opacity: 0, 
+                    y: 20, 
+                    duration: 0.3, 
+                    ease: "power2.inOut",
+                    onComplete: () => {
+                        oldView.style.display = 'none';
+                        oldView.style.pointerEvents = 'none';
+                        
+                        // Animate in new
+                        newView.style.display = 'flex';
+                        newView.style.pointerEvents = 'auto';
+                        gsap.fromTo(newView, 
+                            { opacity: 0, y: -20 },
+                            { opacity: 1, y: 0, duration: 0.4, ease: "power2.out" }
+                        );
+                        this.activeView = viewId;
+                        
+                        if(viewId === 'view-timer') {
+                            gsap.to(this.dom.display, {scale: 1, duration: 0.5, ease: "elastic.out(1, 0.5)"});
+                        }
+                    }
+                });
+            }
+
+            animateBtn(e) {
+                if(e && e.currentTarget) {
+                    gsap.fromTo(e.currentTarget, {scale: 0.75}, {scale: 1, duration: 0.6, ease: "elastic.out(1.2, 0.4)"});
+                }
+            }
+
+            // --- Timer Logic ---
+            triggerRipple(e, btnId = 'start-btn') {
+                const btn = document.getElementById(btnId);
+                if(!btn) return;
+                
+                this.animateBtn({ currentTarget: btn });
+
+                const rect = btn.getBoundingClientRect();
+                let x = rect.width/2;
+                let y = rect.height/2;
+
+                if (e && e.clientX !== undefined && e.clientY !== undefined) {
+                    x = e.clientX - rect.left;
+                    y = e.clientY - rect.top;
+                }
+
+                const ripple = document.createElement('span');
+                const size = Math.max(rect.width, rect.height);
+                ripple.style.width = ripple.style.height = `${size}px`;
+                ripple.style.left = `${x - size/2}px`;
+                ripple.style.top = `${y - size/2}px`;
+                ripple.classList.add('btn-ripple');
+                btn.appendChild(ripple);
+                setTimeout(() => ripple.remove(), 600);
+            }
+
+            startBtnClicked(e) {
+                if (e) e.stopPropagation();
+                
+                this.triggerRipple(e, 'start-btn');
+
+                if (this.state === 'TIMING') {
+                    this.stopTimer(true);
+                } else if (this.state !== 'TIMING') {
+                    clearTimeout(this.touchTimer);
+                    this.state = 'TIMING';
+                    this.dom.display.classList.remove('timer-wait', 'timer-ready');
+                    gsap.to(this.dom.display, { scale: 1, duration: 0.2 });
+                    this.startTimer();
+                }
+            }
+
+            handleDown() {
+                if(this.activeView !== 'view-timer') return;
+                
+                if (this.state === 'TIMING') {
+                    // Stop timer
+                    this.stopTimer(false);
+                    return;
+                }
+                
+                if (this.state === 'IDLE') {
+                    // Start wait phase
+                    this.state = 'WAIT';
+                    this.dom.display.classList.add('timer-wait');
+                    gsap.to(this.dom.display, { scale: 0.95, duration: 0.1 });
+                    
+                    this.touchTimer = setTimeout(() => {
+                        this.state = 'READY';
+                        this.dom.display.classList.remove('timer-wait');
+                        this.dom.display.classList.add('timer-ready');
+                    }, 300); // 300ms hold required
+                }
+            }
+
+            handleUp() {
+                if(this.activeView !== 'view-timer') return;
+
+                if (this.state === 'WAIT') {
+                    // Didn't hold long enough
+                    clearTimeout(this.touchTimer);
+                    this.state = 'IDLE';
+                    this.dom.display.classList.remove('timer-wait');
+                    gsap.to(this.dom.display, { scale: 1, duration: 0.3, ease: "back.out(1.7)" });
+                } else if (this.state === 'READY') {
+                    // Start Timer
+                    this.state = 'TIMING';
+                    this.dom.display.classList.remove('timer-ready');
+                    gsap.to(this.dom.display, { scale: 1, duration: 0.2 });
+                    this.startTimer();
+                }
+            }
+
+            startTimer() {
+                this.timerStart = performance.now();
+                
+                const update = () => {
+                    if (this.state !== 'TIMING') return;
+                    this.currentSolveTime = performance.now() - this.timerStart;
+                    this.dom.display.innerText = formatTime(this.currentSolveTime);
+                    this.timerInterval = requestAnimationFrame(update);
+                };
+                this.timerInterval = requestAnimationFrame(update);
+                
+                // Hide scramble and stats lightly while solving to focus
+                gsap.to('.nav-item, #scramble-container, .stats-row', { opacity: 0.1, duration: 0.3 });
+                
+                // Update start button + outer ring wrapper
+                const btn = document.getElementById('start-btn');
+                const btnText = document.getElementById('start-btn-text');
+                const wrap = document.getElementById('start-btn-wrap');
+                if(btn && btnText) {
+                    btn.classList.add('running');
+                    btnText.innerText = 'STOP';
+                }
+                if(wrap) wrap.classList.add('running');
+            }
+
+            stopTimer(fromBtnClick = false) {
+                cancelAnimationFrame(this.timerInterval);
+                this.currentSolveTime = performance.now() - this.timerStart;
+                this.dom.display.innerText = formatTime(this.currentSolveTime);
+                this.state = 'IDLE';
+                
+                gsap.to('.nav-item, #scramble-container, .stats-row', { opacity: 1, duration: 0.3 });
+                
+                if (!fromBtnClick) {
+                    this.triggerRipple(null, 'start-btn');
+                }
+
+                // Reset start button lightly delayed so ripple maintains magenta momentarily
+                const btn = document.getElementById('start-btn');
+                const btnText = document.getElementById('start-btn-text');
+                const wrap = document.getElementById('start-btn-wrap');
+                if(btn && btnText) {
+                    setTimeout(() => {
+                        btn.classList.remove('running');
+                        btnText.innerText = 'START';
+                        if(wrap) wrap.classList.remove('running');
+                    }, 50);
+                }
+                
+                // Save Solve
+                this.solves.unshift({
+                    id: Date.now(),
+                    time: this.currentSolveTime,
+                    scramble: this.currentScramble,
+                    penalty: '', // '', '+2', 'DNF'
+                    date: new Date().toISOString()
+                });
+                this.save();
+                
+                // Next scramble
+                this.currentScramble = generateScramble();
+                this.updateScrambleUI();
+            }
+
+            // --- Stats & Modifiers ---
+            togglePlusTwo(e) {
+                this.animateBtn(e);
+                if(this.solves.length === 0) return;
+                const solve = this.solves[0];
+                if(solve.penalty === '+2') solve.penalty = '';
+                else solve.penalty = '+2';
+                this.save();
+                this.updateDisplayLastSolve();
+            }
+            
+            toggleDNF(e) {
+                this.animateBtn(e);
+                if(this.solves.length === 0) return;
+                const solve = this.solves[0];
+                if(solve.penalty === 'DNF') solve.penalty = '';
+                else solve.penalty = 'DNF';
+                this.save();
+                this.updateDisplayLastSolve();
+            }
+            
+            deleteLastSolve(e) {
+                this.animateBtn(e);
+                if(this.solves.length === 0) return;
+                if(confirm('Delete last solve?')) {
+                    this.solves.shift();
+                    this.save();
+                    this.updateDisplayLastSolve();
+                }
+            }
+            
+            clearSession() {
+                if(confirm('Clear all solves in session?')) {
+                    this.solves = [];
+                    this.save();
+                    this.updateDisplayLastSolve();
+                }
+            }
+
+            updateDisplayLastSolve() {
+                if(this.solves.length === 0) {
+                    this.dom.display.innerText = '00:00.00';
+                    return;
+                }
+                const s = this.solves[0];
+                if(s.penalty === 'DNF') this.dom.display.innerText = 'DNF';
+                else {
+                    let t = s.time;
+                    if(s.penalty === '+2') t += 2000;
+                    this.dom.display.innerText = formatTime(t) + (s.penalty==='+2'?'+': '');
+                }
+            }
+
+            getRealTime(solve) {
+                if(solve.penalty === 'DNF') return Infinity;
+                if(solve.penalty === '+2') return solve.time + 2000;
+                return solve.time;
+            }
+
+            calculateAverage(n) {
+                if(this.solves.length < n) return '--';
+                const times = this.solves.slice(0, n).map(s => this.getRealTime(s));
+                
+                if (n === 3) { // Mean of 3 (no trimming)
+                    if(times.includes(Infinity)) return 'DNF';
+                    const sum = times.reduce((a,b)=>a+b, 0);
+                    return formatTime(sum/3);
+                } else { // Trimmed average (remove best and worst)
+                    let dnfCount = times.filter(t => t === Infinity).length;
+                    if(dnfCount > 1) return 'DNF';
+                    
+                    times.sort((a,b) => a-b);
+                    times.pop(); // Remove worst
+                    times.shift(); // Remove best
+                    const sum = times.reduce((a,b)=>a+b, 0);
+                    return formatTime(sum / (n-2));
+                }
+            }
+
+            updateStatsUI() {
+                this.dom.ao5.innerText = this.calculateAverage(5);
+                this.dom.ao12.innerText = this.calculateAverage(12);
+                this.dom.mo3.innerText = this.calculateAverage(3);
+                
+                // Update stats view
+                document.getElementById('stats-total').innerText = this.solves.length;
+                
+                if(this.solves.length > 0) {
+                    let valids = this.solves.filter(s => s.penalty !== 'DNF');
+                    if(valids.length > 0) {
+                        let best = Math.min(...valids.map(s => this.getRealTime(s)));
+                        document.getElementById('stats-best').innerText = formatTime(best);
+                    }
+                } else {
+                    document.getElementById('stats-best').innerText = '--';
+                }
+            }
+            
+            renderHistory() {
+                const container = document.getElementById('history-list');
+                if(this.solves.length === 0) {
+                    container.innerHTML = '<div class="text-center text-muted text-sm mt-10">No solves yet in this session.</div>';
+                    return;
+                }
+                
+                container.innerHTML = this.solves.map((s, i) => {
+                    let timeStr = formatTime(s.time);
+                    if(s.penalty === 'DNF') timeStr = 'DNF';
+                    else if(s.penalty === '+2') timeStr = formatTime(s.time + 2000) + '+';
+                    
+                    return `
+                    <div class="glass p-3 rounded-lg flex justify-between items-center text-sm">
+                        <span class="text-muted w-8">${this.solves.length - i}</span>
+                        <span class="font-mono text-cyan flex-1">${timeStr}</span>
+                        <div class="text-[0.6rem] text-muted overflow-hidden whitespace-nowrap text-ellipsis max-w-[150px] text-right" title="${s.scramble}">
+                            ${s.scramble}
+                        </div>
+                    </div>`;
+                }).join('');
+            }
+
+            updateScrambleUI() {
+                // Split scramble to style parts
+                const parts = this.currentScramble.split(' ');
+                this.dom.scramble.innerHTML = parts.map((p, i) => 
+                    `<span class="${i%2===0?'text-cyan':'text-white opacity-80'}">${p}</span>`
+                ).join(' ');
+                
+                // Animate change
+                gsap.fromTo(this.dom.scramble, {opacity: 0, y: -5}, {opacity: 1, y: 0, duration: 0.3});
+            }
+
+            // --- Trainer Logic ---
+            setTrainerLevel(level, e) {
+                if(e) this.animateBtn(e);
+                this.trainerLevel = level;
+                document.querySelectorAll('.trainer-tab').forEach(t => {
+                    if (t.dataset.level === level) {
+                        t.classList.add('border-cyan', 'text-cyan', 'bg-[rgba(0,243,255,0.1)]');
+                        t.classList.remove('border-[rgba(255,255,255,0.1)]', 'text-muted', 'bg-[rgba(255,255,255,0.05)]');
+                    } else {
+                        t.classList.remove('border-cyan', 'text-cyan', 'bg-[rgba(0,243,255,0.1)]');
+                        t.classList.add('border-[rgba(255,255,255,0.1)]', 'text-muted', 'bg-[rgba(255,255,255,0.05)]');
+                    }
+                });
+                this.renderTrainer();
+            }
+
+            renderTrainer() {
+                const list = document.getElementById('trainer-list');
+                const algs = TRAINER_ALGS[this.trainerLevel || 'beginner'];
+                list.innerHTML = algs.map((a, i) => `
+                    <div class="glass p-4 rounded-xl flex flex-col gap-2 relative overflow-hidden" data-tilt data-tilt-max="5" data-tilt-speed="400">
+                        <div class="text-[0.65rem] font-bold text-cyan tracking-widest uppercase">${a.name}</div>
+                        <div class="text-sm font-mono opacity-90 tracking-widest text-[#fff]">${a.moves}</div>
+                        <button class="glass mt-3 text-[0.65rem] bg-[rgba(255,0,170,0.1)] border border-[rgba(255,0,170,0.4)] text-[#ff00aa] py-2 w-full rounded shadow-[0_0_10px_rgba(255,0,170,0.1)] hover:bg-[rgba(255,0,170,0.25)] transition-all font-bold tracking-widest origin-center" data-tilt data-tilt-max="10" data-tilt-scale="1.05" onclick="app.practiceAlgo('${a.moves}', event)">PRACTICE THIS CASE</button>
+                    </div>
+                `).join('');
+                
+                // Re-initialize vanilla-tilt for elements added to DOM
+                if (window.VanillaTilt) {
+                    VanillaTilt.init(list.querySelectorAll(".glass"));
+                }
+            }
+
+            practiceAlgo(moves, e) {
+                if(e) this.animateBtn(e);
+                this.currentScramble = inverseScramble(moves);
+                this.updateScrambleUI();
+                
+                // Slight delay to see the button bounce before switching screens
+                setTimeout(() => {
+                    this.switchView('view-timer');
+                }, 150);
+            }
+
+            bindEvents() {
+                // Nav Events
+                document.querySelectorAll('.nav-item').forEach(btn => {
+                    btn.addEventListener('click', (e) => {
+                        const view = e.currentTarget.dataset.view;
+                        this.switchView(view);
+                    });
+                });
+
+                // Timer Events (Spacebar)
+                window.addEventListener('keydown', (e) => {
+                    if(e.code === 'Space' && !e.repeat) {
+                        e.preventDefault();
+                        this.handleDown();
+                    }
+                });
+                window.addEventListener('keyup', (e) => {
+                    if(e.code === 'Space') {
+                        e.preventDefault();
+                        this.handleUp();
+                    }
+                });
+
+                // Timer Events (Touch)
+                const interactiveArea = document.querySelector('.timer-interactive-area');
+                document.body.addEventListener('touchstart', (e) => {
+                    // Ignore if clicking buttons or nav
+                    if(e.target.closest('button') || e.target.closest('nav') || e.target.closest('#cube-container')) return;
+                    this.handleDown();
+                });
+                document.body.addEventListener('touchend', (e) => {
+                    if(e.target.closest('button') || e.target.closest('nav') || e.target.closest('#cube-container')) return;
+                    this.handleUp();
+                });
+                
+                // Handle Window Resize for 3D
+                window.addEventListener('resize', () => {
+                    if(this.camera && this.renderer) {
+                        const container = document.getElementById('cube-container');
+                        this.camera.aspect = container.clientWidth / container.clientHeight;
+                        this.camera.updateProjectionMatrix();
+                        this.renderer.setSize(container.clientWidth, container.clientHeight);
+                    }
+                });
+            }
+
+            // --- 3D Parallax Scroll Button ---
+            initScrollParallax() {
+                const track = document.getElementById('global-scroll-track');
+                const btn = document.getElementById('parallax-scroll-btn');
+                let scrollTimeout;
+                let lastScrollY = 0;
+
+                document.querySelectorAll('.custom-scrollbar').forEach(container => {
+                    container.addEventListener('scroll', (e) => {
+                        track.style.opacity = '1';
+                        clearTimeout(scrollTimeout);
+                        scrollTimeout = setTimeout(() => { track.style.opacity = '0'; }, 800);
+                        
+                        const c = e.target;
+                        const maxScroll = c.scrollHeight - c.clientHeight;
+                        if(maxScroll <= 0) return;
+                        
+                        const scrollRatio = c.scrollTop / maxScroll;
+                        const trackHeight = track.clientHeight - btn.clientHeight;
+                        const scrollY = scrollRatio * trackHeight;
+                        
+                        const delta = c.scrollTop - lastScrollY;
+                        lastScrollY = c.scrollTop;
+                        
+                        // Map delta velocity to 3D tilt and translateZ
+                        const rotX = Math.min(Math.max(-delta * 3, -60), 60);
+                        const transZ = Math.min(Math.abs(delta) * 1.5, 60);
+                        
+                        btn.style.transform = `translateY(${scrollY}px) translateZ(${transZ}px) rotateX(${rotX}deg)`;
+                        
+                        // Reset rotation and Z when scrolling stops
+                        setTimeout(() => {
+                            if (lastScrollY === c.scrollTop) {
+                                btn.style.transform = `translateY(${scrollY}px) translateZ(0px) rotateX(0deg)`;
+                            }
+                        }, 50);
+                    });
+                });
+            }
+
+            // --- Three.js Neon Cube ---
+            initThreeJS() {
+                const container = document.getElementById('cube-container');
+                const scene = new THREE.Scene();
+                
+                const camera = new THREE.PerspectiveCamera(40, container.clientWidth / container.clientHeight, 0.1, 1000);
+                camera.position.set(4, 4, 5);
+
+                const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+                renderer.setSize(container.clientWidth, container.clientHeight);
+                renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+                container.appendChild(renderer.domElement);
+
+                // Controls: OrbitControls for smooth drag to rotate interaction at medium pace
+                const controls = new THREE.OrbitControls(camera, renderer.domElement);
+                controls.enableDamping = true;
+                controls.dampingFactor = 0.05;
+                controls.enableZoom = false;
+                controls.enablePan = false;
+                controls.autoRotate = this.settings.idleSpin;
+                controls.autoRotateSpeed = 2.0; // Medium pace
+                this.controls = controls;
+
+                // Create the visually striking neon cube
+                const cubeGroup = new THREE.Group();
+                const offset = 1.05; // Gap between cubies
+
+                // Materials
+                // Core dark material with a slight sheen
+                const coreMat = new THREE.MeshPhysicalMaterial({
+                    color: 0x111115,
+                    metalness: 0.8,
+                    roughness: 0.2,
+                    clearcoat: 1.0,
+                    clearcoatRoughness: 0.1
+                });
+
+                // Neon Edge Material
+                const edgeMat = new THREE.LineBasicMaterial({ 
+                    color: 0xff00aa, 
+                    linewidth: 2,
+                    transparent: true,
+                    opacity: 0.9
+                });
+
+                // Geometry
+                const geometry = new THREE.BoxGeometry(1, 1, 1);
+                const edgesGeometry = new THREE.EdgesGeometry(geometry);
+
+                for (let x = -1; x <= 1; x++) {
+                    for (let y = -1; y <= 1; y++) {
+                        for (let z = -1; z <= 1; z++) {
+                            // The dark solid cubelet
+                            const mesh = new THREE.Mesh(geometry, coreMat);
+                            mesh.position.set(x * offset, y * offset, z * offset);
+                            
+                            // The glowing emissive edges
+                            const edges = new THREE.LineSegments(edgesGeometry, edgeMat);
+                            mesh.add(edges);
+                            
+                            // Optional: add a tiny inner glow plane to faces if requested, 
+                            // but edges handle the "neon" vibe very cleanly.
+
+                            cubeGroup.add(mesh);
+                        }
+                    }
+                }
+
+                // Add a very subtle cyan point light inside to make the gaps glow
+                const centerLight = new THREE.PointLight(0xff00aa, 2, 10);
+                cubeGroup.add(centerLight);
+
+                scene.add(cubeGroup);
+                
+                // Global Lights
+                const ambientLight = new THREE.AmbientLight(0xffffff, 0.4);
+                scene.add(ambientLight);
+                const dirLight = new THREE.DirectionalLight(0xffffff, 0.8);
+                dirLight.position.set(5, 10, 5);
+                scene.add(dirLight);
+
+                // Add a subtle particle system around the cube for the "Aether" feel
+                const particleGeo = new THREE.BufferGeometry();
+                const particleCount = 50;
+                const posArray = new Float32Array(particleCount * 3);
+                for(let i=0; i < particleCount * 3; i++) posArray[i] = (Math.random() - 0.5) * 8;
+                particleGeo.setAttribute('position', new THREE.BufferAttribute(posArray, 3));
+                const particleMat = new THREE.PointsMaterial({
+                    size: 0.05,
+                    color: 0x00f3ff,
+                    transparent: true,
+                    opacity: 0.5,
+                    blending: THREE.AdditiveBlending
+                });
+                const particlesMesh = new THREE.Points(particleGeo, particleMat);
+                scene.add(particlesMesh);
+
+                this.renderer = renderer;
+                this.camera = camera;
+
+                // Animation loop
+                const animate = () => {
+                    requestAnimationFrame(animate);
+                    controls.update();
+
+                    // Slowly rotate particles
+                    particlesMesh.rotation.y += 0.001;
+                    particlesMesh.rotation.x += 0.0005;
+
+                    renderer.render(scene, camera);
+                };
+                animate();
+                
+                // Initial intro animation for the cube
+                cubeGroup.scale.set(0.01, 0.01, 0.01);
+                gsap.to(cubeGroup.scale, {
+                    x: 1, y: 1, z: 1,
+                    duration: 1.5,
+                    ease: "elastic.out(1, 0.5)",
+                    delay: 0.2
+                });
+            }
+        }
+
+        // --- Init ---
+        let app;
+        window.addEventListener('DOMContentLoaded', () => {
+            app = new AetherCubeApp();
+            
+            // Init Vanilla Tilt globally for UI elements
+            VanillaTilt.init(document.querySelectorAll(".glass"), {
+                max: 5,
+                speed: 400,
+                glare: true,
+                "max-glare": 0.1,
+                perspective: 1000,
+            });
+        });
+
+    </script>
+</body>
+</html>
